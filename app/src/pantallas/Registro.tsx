@@ -3,9 +3,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import {
   borrarMarca,
-  existeDorsal,
   guardarMarca,
-  listarDorsales,
   listarMarcasPrueba,
   obtenerMarca,
   obtenerPrueba,
@@ -18,7 +16,6 @@ export default function Registro() {
   const { convocatoriaId = '', pruebaId = '' } = useParams()
   const prueba = useLiveQuery(() => obtenerPrueba(pruebaId), [pruebaId])
   const marcas = useLiveQuery(() => listarMarcasPrueba(pruebaId), [pruebaId]) ?? []
-  const total = useLiveQuery(async () => (await listarDorsales(convocatoriaId)).length, [convocatoriaId]) ?? 0
 
   const [fase, setFase] = useState<Fase>({ paso: 'dorsal' })
   const [entrada, setEntrada] = useState('')
@@ -42,13 +39,12 @@ export default function Registro() {
     if (!prueba) return
     if (fase.paso === 'dorsal') {
       const dorsal = Number(entrada)
-      if (!entrada || !Number.isInteger(dorsal)) return setError('Introduce un dorsal')
-      if (!(await existeDorsal(convocatoriaId, dorsal))) {
-        return setError(`El dorsal ${dorsal} no está en esta convocatoria`)
-      }
-      const anterior = await obtenerMarca(pruebaId, dorsal)
-      setFase({ paso: 'marca', dorsal, anterior: anterior?.valor })
+      if (!entrada || !Number.isInteger(dorsal) || dorsal <= 0) return setError('Introduce un dorsal')
+      // Cambio de paso inmediato (para no perder dígitos pulsados enseguida); el aviso llega después.
+      setFase({ paso: 'marca', dorsal })
       setEntrada('')
+      const anterior = await obtenerMarca(pruebaId, dorsal)
+      if (anterior) setFase((f) => (f.paso === 'marca' && f.dorsal === dorsal ? { ...f, anterior: anterior.valor } : f))
       return
     }
     const r = interpretarMarca(prueba.tipo, entrada)
@@ -94,7 +90,7 @@ export default function Registro() {
         <Link to={`/c/${convocatoriaId}`} className="volver">‹ Convocatoria</Link>
         <h1>{prueba.nombre}</h1>
         <span className="tenue">
-          {marcas.length} / {total} registrados
+          {marcas.length} registrados
         </span>
       </header>
 

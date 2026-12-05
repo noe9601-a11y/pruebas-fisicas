@@ -18,14 +18,10 @@ export const obtenerConvocatoria = (id: string) => db.convocatorias.get(id)
 export const listarPruebas = (convocatoriaId: string) =>
   db.pruebas.where({ convocatoriaId }).sortBy('orden')
 export const obtenerPrueba = (id: string) => db.pruebas.get(id)
-export const listarDorsales = async (convocatoriaId: string) =>
-  (await db.participantes.where({ convocatoriaId }).toArray()).map((p) => p.dorsal).sort((a, b) => a - b)
 export const listarMarcasConvocatoria = (convocatoriaId: string) => db.marcas.where({ convocatoriaId }).toArray()
 export const listarMarcasPrueba = async (pruebaId: string) =>
   (await db.marcas.where({ pruebaId }).toArray()).sort((a, b) => b.registradaEn - a.registradaEn)
 export const obtenerMarca = (pruebaId: string, dorsal: number) => db.marcas.get(`${pruebaId}:${dorsal}`)
-export const existeDorsal = async (convocatoriaId: string, dorsal: number) =>
-  (await db.participantes.get(`${convocatoriaId}:${dorsal}`)) !== undefined
 
 // ---- Escrituras ----
 
@@ -40,28 +36,16 @@ export async function crearConvocatoria(nombre: string, fecha: string): Promise<
 }
 
 export async function borrarConvocatoria(id: string) {
-  await db.transaction('rw', [db.convocatorias, db.pruebas, db.participantes, db.marcas], async () => {
+  await db.transaction('rw', [db.convocatorias, db.pruebas, db.marcas], async () => {
     await db.marcas.where({ convocatoriaId: id }).delete()
-    await db.participantes.where({ convocatoriaId: id }).delete()
     await db.pruebas.where({ convocatoriaId: id }).delete()
     await db.convocatorias.delete(id)
   })
 }
 
-/** Añade dorsales a la convocatoria. Devuelve cuántos eran nuevos. */
-export async function anadirDorsales(convocatoriaId: string, dorsales: number[]): Promise<number> {
-  const ids = dorsales.map((d) => `${convocatoriaId}:${d}`)
-  const existentes = await db.participantes.bulkGet(ids)
-  const nuevos = dorsales.filter((_, i) => existentes[i] === undefined)
-  await db.participantes.bulkPut(nuevos.map((dorsal) => ({ id: `${convocatoriaId}:${dorsal}`, convocatoriaId, dorsal })))
-  return nuevos.length
-}
-
+/** Borra todas las marcas de un dorsal en la convocatoria. */
 export async function quitarDorsal(convocatoriaId: string, dorsal: number) {
-  await db.transaction('rw', db.participantes, db.marcas, async () => {
-    await db.marcas.where({ convocatoriaId }).filter((m) => m.dorsal === dorsal).delete()
-    await db.participantes.delete(`${convocatoriaId}:${dorsal}`)
-  })
+  await db.marcas.where({ convocatoriaId }).filter((m) => m.dorsal === dorsal).delete()
 }
 
 export async function guardarMarca(m: Omit<Marca, 'id' | 'registradaEn'>) {

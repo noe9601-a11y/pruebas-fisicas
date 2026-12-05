@@ -17,13 +17,6 @@ export interface Prueba {
   orden: number
 }
 
-/** Solo dorsal: la app no guarda nombres ni datos personales. */
-export interface Participante {
-  id: string // `${convocatoriaId}:${dorsal}`
-  convocatoriaId: string
-  dorsal: number
-}
-
 /** Una marca por dorsal y prueba: registrar otra vez la sustituye. */
 export interface Marca {
   id: string // `${pruebaId}:${dorsal}`

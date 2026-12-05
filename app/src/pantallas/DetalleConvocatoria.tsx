@@ -1,56 +1,41 @@
-import { formatearFecha } from '../dominio/fechas'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { useRef, useState, type ChangeEvent, type FormEvent } from 'react'
+import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { importarDesdeExcel } from '../datos/importarDorsales'
+import { descargarPrueba, descargarTodo } from '../datos/exportarExcel'
 import {
-  anadirDorsales,
   borrarConvocatoria,
-  listarDorsales,
   listarMarcasConvocatoria,
   listarPruebas,
   obtenerConvocatoria,
   quitarDorsal,
 } from '../datos/repositorio'
+import { formatearFecha } from '../dominio/fechas'
 import { formatearMarca } from '../dominio/marcas'
+import { tablaTotal } from '../dominio/tabla'
 
 export default function DetalleConvocatoria() {
   const { convocatoriaId = '' } = useParams()
   const navegar = useNavigate()
   const convocatoria = useLiveQuery(() => obtenerConvocatoria(convocatoriaId), [convocatoriaId])
   const pruebas = useLiveQuery(() => listarPruebas(convocatoriaId), [convocatoriaId]) ?? []
-  const dorsales = useLiveQuery(() => listarDorsales(convocatoriaId), [convocatoriaId]) ?? []
   const marcas = useLiveQuery(() => listarMarcasConvocatoria(convocatoriaId), [convocatoriaId]) ?? []
-
-  const [mensaje, setMensaje] = useState<{ texto: string; avisos: string[] } | null>(null)
-  const [dorsalManual, setDorsalManual] = useState('')
-  const archivo = useRef<HTMLInputElement>(null)
+  const [error, setError] = useState('')
 
   if (convocatoria === undefined) return <main className="pagina">Cargando…</main>
 
-  async function importar(e: ChangeEvent<HTMLInputElement>) {
-    const f = e.target.files?.[0]
-    e.target.value = ''
-    if (!f) return
+  const filas = tablaTotal(pruebas, marcas)
+
+  async function exportar(accion: () => Promise<void>) {
+    setError('')
     try {
-      setMensaje(await importarDesdeExcel(convocatoriaId, f))
+      await accion()
     } catch {
-      setMensaje({ texto: 'No se ha podido leer el archivo. ¿Es un Excel (.xlsx)?', avisos: [] })
+      setError('No se ha podido generar el Excel. Inténtalo de nuevo.')
     }
   }
 
-  async function anadirManual(e: FormEvent) {
-    e.preventDefault()
-    const n = Number(dorsalManual)
-    if (!Number.isInteger(n) || n <= 0) return
-    const nuevos = await anadirDorsales(convocatoriaId, [n])
-    setMensaje({ texto: nuevos ? `Dorsal ${n} añadido` : `El dorsal ${n} ya estaba`, avisos: [] })
-    setDorsalManual('')
-  }
-
   async function quitar(d: number) {
-    const tiene = marcas.some((m) => m.dorsal === d)
-    if (confirm(`¿Quitar el dorsal ${d}${tiene ? ' y sus marcas' : ''}?`)) await quitarDorsal(convocatoriaId, d)
+    if (confirm(`¿Borrar todas las marcas del dorsal ${d}?`)) await quitarDorsal(convocatoriaId, d)
   }
 
   async function borrar() {
@@ -59,8 +44,6 @@ export default function DetalleConvocatoria() {
       navegar('/')
     }
   }
-
-  const marca = (pruebaId: string, dorsal: number) => marcas.find((m) => m.pruebaId === pruebaId && m.dorsal === dorsal)
 
   return (
     <main className="pagina">
@@ -72,58 +55,40 @@ export default function DetalleConvocatoria() {
 
       <section className="tarjeta">
         <h2>Registrar marcas</h2>
-        {dorsales.length === 0 && <p className="aviso">Primero carga los dorsales de los participantes.</p>}
         <div className="rejilla-pruebas">
-          {pruebas.map((p) => {
-            const hechas = marcas.filter((m) => m.pruebaId === p.id).length
-            return (
-              <Link key={p.id} to={`/c/${convocatoriaId}/p/${p.id}`} className="boton-prueba">
-                <span className="nombre-prueba">{p.nombre}</span>
-                <span className="tenue">
-                  {hechas} / {dorsales.length}
-                </span>
-              </Link>
-            )
-          })}
+          {pruebas.map((p) => (
+            <Link key={p.id} to={`/c/${convocatoriaId}/p/${p.id}`} className="boton-prueba">
+              <span className="nombre-prueba">{p.nombre}</span>
+              <span className="tenue">{marcas.filter((m) => m.pruebaId === p.id).length} registrados</span>
+            </Link>
+          ))}
         </div>
       </section>
 
       <section className="tarjeta">
-        <h2>Participantes ({dorsales.length})</h2>
+        <h2>Descargas (Excel)</h2>
         <div className="fila-form">
-          <button className="primario" onClick={() => archivo.current?.click()}>
-            Importar Excel de dorsales
+          <button className="primario" disabled={marcas.length === 0} onClick={() => exportar(() => descargarTodo(convocatoria, pruebas, marcas))}>
+            ⬇ Todo (total + una hoja por prueba)
           </button>
-          <input ref={archivo} type="file" accept=".xlsx" hidden onChange={importar} />
-          <form className="fila-form" onSubmit={anadirManual}>
-            <input
-              inputMode="numeric"
-              placeholder="Dorsal"
-              value={dorsalManual}
-              onChange={(e) => setDorsalManual(e.target.value.replace(/\D/g, ''))}
-              style={{ width: '7rem' }}
-            />
-            <button disabled={!dorsalManual}>Añadir</button>
-          </form>
         </div>
-        {mensaje && (
-          <div className="mensaje">
-            <p>{mensaje.texto}</p>
-            {mensaje.avisos.length > 0 && (
-              <ul>
-                {mensaje.avisos.map((a) => (
-                  <li key={a}>{a}</li>
-                ))}
-              </ul>
-            )}
-          </div>
-        )}
-        <p className="tenue">El Excel debe tener una columna con la cabecera «Dorsal» (o los dorsales en la primera columna).</p>
+        <div className="fila-form" style={{ marginTop: '0.5rem' }}>
+          {pruebas.map((p) => {
+            const n = marcas.filter((m) => m.pruebaId === p.id).length
+            return (
+              <button key={p.id} disabled={n === 0} onClick={() => exportar(() => descargarPrueba(convocatoria, p, marcas))}>
+                ⬇ {p.nombre}
+              </button>
+            )
+          })}
+        </div>
+        {error && <p className="error">{error}</p>}
       </section>
 
-      {dorsales.length > 0 && (
-        <section className="tarjeta">
-          <h2>Resultados</h2>
+      <section className="tarjeta">
+        <h2>Resultados ({filas.length} dorsales)</h2>
+        {filas.length === 0 && <p className="tenue">Todavía no hay marcas registradas.</p>}
+        {filas.length > 0 && (
           <div className="tabla-scroll">
             <table className="tabla">
               <thead>
@@ -136,16 +101,17 @@ export default function DetalleConvocatoria() {
                 </tr>
               </thead>
               <tbody>
-                {dorsales.map((d) => (
-                  <tr key={d}>
-                    <td className="dorsal">{d}</td>
-                    {pruebas.map((p) => {
-                      const m = marca(p.id, d)
-                      return <td key={p.id}>{m ? formatearMarca(p.tipo, m.valor) : <span className="tenue">—</span>}</td>
-                    })}
+                {filas.map((f) => (
+                  <tr key={f.dorsal}>
+                    <td className="dorsal">{f.dorsal}</td>
+                    {pruebas.map((p, i) => (
+                      <td key={p.id}>
+                        {f.valores[i] === undefined ? <span className="tenue">—</span> : formatearMarca(p.tipo, f.valores[i])}
+                      </td>
+                    ))}
                     <td>
-                      <button className="enlace" onClick={() => quitar(d)} aria-label={`Quitar dorsal ${d}`}>
-                        Quitar
+                      <button className="enlace" onClick={() => quitar(f.dorsal)} aria-label={`Borrar marcas del dorsal ${f.dorsal}`}>
+                        Borrar
                       </button>
                     </td>
                   </tr>
@@ -153,8 +119,8 @@ export default function DetalleConvocatoria() {
               </tbody>
             </table>
           </div>
-        </section>
-      )}
+        )}
+      </section>
 
       <section className="zona-peligro">
         <button className="peligro" onClick={borrar}>
