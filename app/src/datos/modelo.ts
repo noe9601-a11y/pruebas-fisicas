@@ -33,3 +33,9 @@ export const PRUEBAS_POR_DEFECTO: Omit<Prueba, 'id' | 'convocatoriaId'>[] = [
   { nombre: 'CVA', tipo: 'tiempo', mejor: 'menor', orden: 3 },
   { nombre: '6k', tipo: 'tiempo', mejor: 'menor', orden: 4 },
 ]
+
+/** Cambio local pendiente de subir. Los borrados viajan como `borrada: true`. */
+export type EntradaCola =
+  | { seq?: number; tabla: 'convocatorias'; fila: Convocatoria & { borrada?: boolean } }
+  | { seq?: number; tabla: 'pruebas'; fila: Prueba & { borrada?: boolean } }
+  | { seq?: number; tabla: 'marcas'; fila: Marca & { borrada?: boolean } }

@@ -1,6 +1,25 @@
 import { expect, test, type Page } from '@playwright/test'
 import ExcelJS from 'exceljs'
 
+const USUARIO = process.env.E2E_USER
+const CLAVE = process.env.E2E_PASS
+
+async function entrar(page: Page) {
+  await page.goto('/')
+  await page.getByPlaceholder('Usuario').fill(USUARIO!)
+  await page.getByPlaceholder('Contraseña').fill(CLAVE!)
+  await page.getByRole('button', { name: 'Entrar' }).click()
+  await expect(page.getByRole('heading', { name: 'Nueva convocatoria' })).toBeVisible()
+}
+
+async function borrarConvocatoriaActual(page: Page) {
+  page.once('dialog', (d) => d.accept())
+  await page.getByRole('button', { name: /Borrar convocatoria/ }).click()
+  await expect(page.getByRole('heading', { name: 'Nueva convocatoria' })).toBeVisible()
+}
+
+test.skip(!USUARIO || !CLAVE, 'Define E2E_USER y E2E_PASS para ejecutar los tests de navegador')
+
 const tecla = (page: Page, t: string) => page.locator('.teclado').getByRole('button', { name: t, exact: true }).click()
 
 async function leerDescarga(page: Page, boton: string) {
@@ -24,7 +43,7 @@ const filas = (hoja: ExcelJS.Worksheet) => {
 }
 
 test('registrar marcas por dorsal sin lista previa y descargar resultados', async ({ page }) => {
-  await page.goto('/')
+  await entrar(page)
   await page.getByPlaceholder(/Nombre/).fill('1ª convocatoria 2027')
   await page.getByRole('button', { name: 'Crear' }).click()
   await expect(page.getByRole('heading', { name: '1ª convocatoria 2027' })).toBeVisible()
@@ -95,4 +114,43 @@ test('registrar marcas por dorsal sin lista previa y descargar resultados', asyn
   // Persisten al recargar
   await page.reload()
   await expect(fila205).toContainText('45')
+
+  await borrarConvocatoriaActual(page) // no dejar datos de prueba en la nube
+})
+
+test('dos tablets comparten la convocatoria y una marca más reciente sustituye a la anterior', async ({ browser }) => {
+  const NOMBRE = `Sincronización ${Date.now()}`
+  const tabA = await (await browser.newContext()).newPage()
+  const tabB = await (await browser.newContext()).newPage()
+  await entrar(tabA)
+  await entrar(tabB)
+
+  await tabA.getByPlaceholder(/Nombre/).fill(NOMBRE)
+  await tabA.getByRole('button', { name: 'Crear' }).click()
+  await tabA.getByRole('link', { name: /Abdominales/ }).click()
+  await expect(tabA.getByRole('heading', { name: 'Abdominales' })).toBeVisible()
+  await tabA.keyboard.type('11'); await tabA.keyboard.press('Enter')
+  await expect(tabA.getByText('Repeticiones')).toBeVisible()
+  await tabA.keyboard.type('30'); await tabA.keyboard.press('Enter')
+  await expect(tabA.getByText('✔ Dorsal 11: 30')).toBeVisible()
+
+  // B ve la convocatoria y la marca de A (sincronización cada pocos segundos)
+  await expect(tabB.getByRole('link', { name: NOMBRE })).toBeVisible({ timeout: 30_000 })
+  await tabB.getByRole('link', { name: NOMBRE }).click()
+  await tabB.getByRole('link', { name: /Abdominales/ }).click()
+  await expect(tabB.getByRole('heading', { name: 'Abdominales' })).toBeVisible()
+  await expect(tabB.getByText('1 registrados')).toBeVisible({ timeout: 30_000 })
+
+  // B registra el mismo dorsal más tarde: A acaba con el valor de B y recibe aviso
+  await tabB.keyboard.type('11'); await tabB.keyboard.press('Enter')
+  await expect(tabB.getByText('Repeticiones')).toBeVisible()
+  await tabB.keyboard.type('35'); await tabB.keyboard.press('Enter')
+  await expect(tabB.getByText('✔ Dorsal 11: 35')).toBeVisible()
+  await expect(tabA.getByText(/otra tablet registró una marca más reciente/)).toBeVisible({ timeout: 30_000 })
+  await expect(tabA.getByRole('listitem').filter({ hasText: /^11\s*35/ })).toBeVisible()
+
+  // Limpieza
+  await tabA.getByRole('link', { name: '‹ Convocatoria' }).click()
+  await borrarConvocatoriaActual(tabA)
+  await expect(tabB.getByRole('link', { name: NOMBRE })).toHaveCount(0, { timeout: 30_000 })
 })

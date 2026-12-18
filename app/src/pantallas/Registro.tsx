@@ -49,10 +49,17 @@ export default function Registro() {
     }
     const r = interpretarMarca(prueba.tipo, entrada)
     if (!r.ok) return setError(r.error)
-    await guardarMarca({ convocatoriaId, pruebaId, dorsal: fase.dorsal, valor: r.valor })
-    setConfirmacion(`✔ Dorsal ${fase.dorsal}: ${formatearMarca(prueba.tipo, r.valor)}`)
+    // La pantalla se reinicia al instante (antes de guardar) para no mezclar los dígitos siguientes.
+    const dorsal = fase.dorsal
+    setConfirmacion(`✔ Dorsal ${dorsal}: ${formatearMarca(prueba.tipo, r.valor)}`)
     setFase({ paso: 'dorsal' })
     setEntrada('')
+    try {
+      await guardarMarca({ convocatoriaId, pruebaId, dorsal, valor: r.valor })
+    } catch {
+      setConfirmacion('')
+      setError(`No se pudo guardar el dorsal ${dorsal}. Vuelve a introducirlo.`)
+    }
   }, [prueba, fase, entrada, convocatoriaId, pruebaId])
 
   const cancelar = () => {
