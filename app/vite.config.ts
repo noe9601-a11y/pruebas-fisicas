@@ -4,6 +4,7 @@ import { defineConfig } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
 
 export default defineConfig({
+  base: process.env.BASE ?? '/', // en GitHub Pages la app vive en /pruebas-fisicas/
   server: { host: true }, // accesible desde la tablet en la misma red
   plugins: [
     react(),
